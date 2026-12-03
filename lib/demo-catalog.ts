@@ -1,23 +1,60 @@
-import type { Item } from "@/app/closet/item-card";
+import { CURATED_CATALOG } from "@/lib/curated-catalog";
+import { isProductSnapshot, type ProductSnapshot } from "@/lib/catalog-products";
 
-export const DEMO_CATALOG: Item[] = [
-  { id: "coat", url: "https://example.com/coat", name: "Camel belted coat", price: 180, image_url: "/demo/coat.jpg", category: "clothing", tags: ["neutral", "layering", "work"], notes: "For cold morning commutes." },
-  { id: "jacket", url: "https://example.com/jacket", name: "Black leather jacket", price: 145, image_url: "/demo/jacket.jpg", category: "clothing", tags: ["black", "leather", "layering"], notes: "Could replace the jacket I rarely wear." },
-  { id: "sweater", url: "https://example.com/sweater", name: "Cream knit sweater", price: 65, image_url: "/demo/sweater.jpg", category: "clothing", tags: ["neutral", "layering", "everyday"], notes: "Easy to pair with my jeans." },
-  { id: "bag", url: "https://example.com/bag", name: "Tan leather tote", price: 85, image_url: "/demo/bag.jpg", category: "bags", tags: ["neutral", "leather", "work"], notes: "Need to check if my laptop fits." },
-  { id: "handbag", url: "https://example.com/handbag", name: "Black quilted shoulder bag", price: 120, image_url: "/demo/handbag.jpg", category: "bags", tags: ["black", "leather"], notes: "An option for going out." },
-  { id: "backpack", url: "https://example.com/backpack", name: "Everyday backpack", price: 55, image_url: "/demo/backpack.jpg", category: "bags", tags: ["everyday", "travel"], notes: "Hands free for travel." },
-  { id: "shoes", url: "https://example.com/shoes", name: "Black suede loafers", price: 95, image_url: "/demo/shoes.jpg", category: "shoes", tags: ["black", "work", "everyday"], notes: "Try these on before buying." },
-  { id: "jewelry", url: "https://example.com/jewelry", name: "Silver hoop earrings", price: 35, image_url: "/demo/jewelry.jpg", category: "accessories", tags: ["silver", "everyday"], notes: null },
+export const PUBLIC_DEMO_CATALOG = CURATED_CATALOG;
+export const DEMO_INITIAL_IDS = [
+  "ulta-power-grip-primer", "ulta-clinique-almost-lipstick",
+  "vuori-performance-jogger", "vuori-daily-legging-long",
+  "athleta-salutation-stash", "athleta-brooklyn-ankle-pant",
 ];
+export const DEMO_CATALOG = CURATED_CATALOG.filter((product) => DEMO_INITIAL_IDS.includes(product.id));
 
-export const DEMO_PHOTO_CREDITS = [
-  ["Coat", "1539533113208-f6df8cc8b543"],
-  ["Jacket", "1551028719-00167b16eac5"],
-  ["Sweater", "1631541909061-71e349d1f203"],
-  ["Tote", "1624687943971-e86af76d57de"],
-  ["Handbag", "1548036328-c9fa89d128fa"],
-  ["Backpack", "1553062407-98eeb64c6a62"],
-  ["Loafers", "1761726065663-6e550c25a6ef"],
-  ["Earrings", "1600721391776-b5cd0e0048f9"],
-] as const;
+const LEGACY_SAMPLE_IDS = new Set([
+  "coat", "jacket", "sweater", "bag", "handbag", "backpack", "shoes", "jewelry",
+]);
+const RETIRED_PRODUCT_IDS = new Set([
+  "aritzia-super-puff", "aritzia-effortless-pant",
+  "nordstrom-longchamp-tote", "nordstrom-birkenstock-boston",
+  "free-people-hit-the-slopes", "free-people-way-home-shorts",
+]);
+
+export function demoSavedIdsFromStorage(raw: string | null): string[] | null {
+  if (raw === null) return [...DEMO_INITIAL_IDS];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every((id) =>
+      typeof id === "string" &&
+      (LEGACY_SAMPLE_IDS.has(id) || RETIRED_PRODUCT_IDS.has(id) || PUBLIC_DEMO_CATALOG.some((item) => item.id === id))
+    )) return null;
+    const realIds = parsed.filter((id) => !LEGACY_SAMPLE_IDS.has(id) && !RETIRED_PRODUCT_IDS.has(id));
+    // Replace stock-photo samples while preserving active saves and deliberately empty closets.
+    return [...new Set<string>([
+      ...(parsed.some((id) => LEGACY_SAMPLE_IDS.has(id)) ? DEMO_INITIAL_IDS : []),
+      ...realIds,
+    ])];
+  } catch {
+    return null;
+  }
+}
+
+export function demoSavedProductsFromStorage(raw: string | null): ProductSnapshot[] | null {
+  if (raw === null) return [...DEMO_CATALOG];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    if (parsed.every((entry) => typeof entry === "string")) {
+      const ids = demoSavedIdsFromStorage(raw);
+      return ids === null ? null : CURATED_CATALOG.filter((product) => ids.includes(product.id));
+    }
+    if (!parsed.every(isProductSnapshot)) return null;
+    const urls = new Set<string>();
+    return parsed.filter((product) => {
+      const url = new URL(product.url).href;
+      if (urls.has(url)) return false;
+      urls.add(url);
+      return true;
+    });
+  } catch {
+    return null;
+  }
+}

@@ -3,6 +3,7 @@ import { scrapeProductMetadata, type ScrapedProduct } from "@/lib/scrape";
 import { categorizeItem, CATEGORIES } from "@/lib/categorize";
 import { isRateLimited } from "@/lib/rate-limit";
 import { resolveProductImageUrl } from "@/lib/product-image";
+import { isRetailerProductUrl, retailerForUrl } from "@/lib/retailers";
 
 export type SaveItemResult =
   | { ok: true; item: Record<string, unknown> }
@@ -38,7 +39,8 @@ export async function saveItemForUser(
   supabase: SupabaseClient<any>,
   userId: string,
   rawUrl: string,
-  providedMetadata?: ProvidedMetadata
+  providedMetadata?: ProvidedMetadata,
+  options?: { preserveExistingDetails?: boolean },
 ): Promise<SaveItemResult> {
   // Rate-limited per user (not per IP) since every entry point into this
   // function is already authenticated, and each call costs a scrape +
@@ -61,9 +63,14 @@ export async function saveItemForUser(
     return { ok: false, error: "That doesn't look like a valid URL." };
   }
 
+  const retailer = retailerForUrl(parsed);
+  if (retailer && !isRetailerProductUrl(parsed)) {
+    return { ok: false, error: `Paste a ${retailer.name} product page URL, not a homepage or search page.` };
+  }
+
   const hasProvidedMetadata =
     providedMetadata &&
-    (providedMetadata.name || providedMetadata.image_url || providedMetadata.price);
+    (providedMetadata.name || providedMetadata.image_url || providedMetadata.price != null);
 
   const providedImage = resolveProductImageUrl(providedMetadata?.image_url, parsed.href);
   if (providedMetadata?.image_url && !providedImage) {
@@ -78,6 +85,16 @@ export async function saveItemForUser(
         image_url: providedImage,
       }
     : await scrapeProductMetadata(parsed.toString());
+
+  if (metadata.issue || (!metadata.name && metadata.price === null && !metadata.image_url)) {
+    const reason = metadata.issue === "blocked"
+      ? `${retailer?.name ?? "This store"} blocked automatic product imports.`
+      : "We couldn't read product details from this page.";
+    return {
+      ok: false,
+      error: `${reason} Nothing was saved. Add the product details manually, or use the bookmark or extension from the open product page.`,
+    };
+  }
 
   // Only trust a caller-provided category if it's one of the fixed values
   // Gemini is also constrained to — never let arbitrary client input land
@@ -120,8 +137,8 @@ export async function saveItemForUser(
       .from("items")
       .update({
         name: metadata.name ?? existing.name,
-        price: metadata.price ?? existing.price,
-        image_url: metadata.image_url ?? existing.image_url,
+        price: options?.preserveExistingDetails ? existing.price ?? metadata.price : metadata.price ?? existing.price,
+        image_url: options?.preserveExistingDetails ? existing.image_url ?? metadata.image_url : metadata.image_url ?? existing.image_url,
         category: resolvedCategory ?? existing.category,
         tags: categorization?.tags ?? existing.tags,
         notes: notes ?? existing.notes,

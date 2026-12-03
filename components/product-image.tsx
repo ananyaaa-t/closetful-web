@@ -4,6 +4,8 @@ import { useState } from "react";
 import Image from "next/image";
 import { ImageOff, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CURATED_IMAGE_URLS } from "@/lib/curated-catalog";
+import { approvedRetailerImage } from "@/lib/catalog-sources";
 
 export function ProductImage({
   src,
@@ -36,13 +38,16 @@ export function ProductImage({
     );
   }
 
+  const optimize = CURATED_IMAGE_URLS.includes(src) || approvedRetailerImage(src) ||
+    /^https:\/\/www\.sephora\.com\/productimages\/sku\/[^?#]+\.jpg$/.test(src);
+
   return (
     <Image
       src={src}
       alt={alt}
       fill
       sizes="(min-width: 1024px) 25vw, 50vw"
-      unoptimized
+      unoptimized={!optimize}
       referrerPolicy="no-referrer"
       onError={() => setFailedSource(src)}
       className={className}

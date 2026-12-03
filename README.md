@@ -36,10 +36,89 @@ save products from any online store into a single, AI-organized closet.
 
 ## Try the prototype
 
+The **Shop & save** tab starts with 22 curated real product links from Sephora,
+Everlane, Ulta Beauty, Dagne Dover, Alo Yoga, Vuori, Athleta, lululemon,
+Aerie, Girlfriend Collective, and Allbirds into one searchable place.
+It also loads public product catalogs from **Everlane, Alo Yoga, Girlfriend
+Collective, Allbirds, and Dagne Dover**. Each connection requests 24 products per
+page and offers **Load more products**, up to 50 pages per store. Gift cards and
+products without a usable merchant photo or price variant are excluded.
+Search and brand filters apply to the products loaded so far. Curated records
+win when a connected page includes the same URL. Other brands remain curated-only.
+Each store loads independently; a failure keeps already-loaded products and
+offers a retry of the failed page without skipping ahead.
+Save buttons work without opening retailer tabs: `/demo` saves locally into the demo closet;
+`/closet` saves to the signed-in user's account through the existing save pipeline.
+Retailer links are optional for checking variants, price, availability, or checkout.
+These public connections are **not full inventory feeds or retailer partnerships**.
+Responses are cached server-side for ten minutes and prices reflect one usable
+variant from the US/USD storefront, not a live offer or stock guarantee.
+Curated titles/URLs were checked against
+public retailer pages or indexed listings on November 23 and December 2, 2026.
+Every curated product has a verified retailer image URL; eighteen have checked USD price
+snapshots. Unknown prices remain unavailable, never guessed. Products without
+verifiable, loadable photos are excluded rather than given unrelated stock photos.
+Aritzia, Nordstrom, and Free People were removed from the curated selection because
+usable product photos could not be retrieved. Sephora image associations come
+from linked public product examples; those examples' prices are not used.
+The lululemon photos are verified against its linked official Hong Kong product
+pages; those pages' regional prices are not used. New brand photos and USD prices
+were checked against their public product metadata and USD storefronts.
+Verified catalog photos use Next's image optimizer so browsers do not need to
+load them directly from retailer domains. The allowlist uses the catalog's exact
+image URLs, including query strings. Connected photos additionally allow only
+HTTPS raster images in the five merchants' specific Shopify CDN directories.
+Public Sephora JPGs also retain their
+restricted HTTPS SKU path allowance because direct browser requests can return
+anti-bot responses. Redirects are disabled; other saved-photo URLs retain direct loading.
+After changing catalog image URLs during development, reload `next.config.ts`
+so the running server refreshes its image allowlist.
+
 Run `npm install`, then `npm run dev`, and open `http://localhost:3000/demo`. This no-login demo
-uses illustrative pieces and locally hosted, licensed stock photos. Demo saves
-persist in this browser only; they never write to a real user's closet.
+starts with six real Ulta Beauty, Vuori, and Athleta products, including retailer
+photos, checked prices, and direct product links on every **My closet** card.
+Demo saves persist in this browser only; they never write to a real user's closet.
 The authenticated `/closet` also includes the decision/comparison view.
+Products can be added from **Shop & save** or **Add product**, and removed from
+**My closet**. Shop cards keep the visible label **Save** in both states: the
+checkmark, selected styling, and `aria-pressed` show a saved item; clicking again
+unsaves it. This works for demo and account saves. Account unsaving removes only
+the signed-in owner's matching product and never depends on a working retailer.
+Account saves resolve product metadata by curated or connected product ID on the server;
+clients cannot replace the catalog's URL or price. Re-saving does not erase an
+existing photo, price, tags, or personal note. No database migration is needed.
+Existing demo stock-photo samples migrate to the real starting selection while
+preserving saved real products. Retired unavailable-photo listings are dropped
+without replacing other saved choices. An empty closet stays empty, and unreadable
+storage still produces a visible error. The browser storage key is now
+`closetful-demo-saved-v3`: one atomic array of validated product snapshots, with
+read-only fallbacks for versions 2 and 1. This preserves discovered products and
+manually entered links even when they are not in the initial catalog.
+
+In the demo, **Add product** is now **paste URL → Preview → Save**. Known curated
+links and product URLs from the five connected stores get an editable metadata
+preview. Other links, blocked responses, and failed previews show an explicit
+message and a product-name field, with optional USD price and photo URL.
+They never silently create an empty product. Changing the URL cancels an older
+preview, and unsuccessful browser writes preserve the entered details.
+Anonymous previews never fetch arbitrary hosts: only the five configured public
+product JSON endpoints are requested. Manual link saves require no extension
+or account and remain in this browser.
+
+Signed-in shoppers can import product URLs directly from **Shop & save** or the
+**+ Add** panel. Imports prefer Product/ProductGroup JSON-LD, then scoped product
+microdata and social metadata. ProductGroup support is verified against Vuori's
+actual product markup. Prices/photos are saved snapshots, not live quotes or
+availability guarantees. Homepage/category URLs for the listed retailers and
+blocked/empty responses produce explicit errors without creating empty items.
+The form's **Add details manually** option skips extraction when a product name
+is supplied; the bookmarklet/extension remain alternatives for protected pages.
+The demo omits the account-only import panel in favor of its URL-preview flow.
+
+For the planned authorized retailer catalog, see the
+[publisher application and retailer inquiry packet](docs/retailer-partnership-applications.md).
+Affiliate/authorized feed access is not approved or connected; these are preparation templates, not
+submitted applications or a claim of retailer partnerships.
 
 Set `GEMINI_API_KEY` in the server's `.env.local` to enable generative picking.
 Without a working key, the app shows an explicit error and manual filters remain
@@ -47,7 +126,8 @@ available; it does not disguise rule-based results as AI picks.
 
 ### How generative picking works
 
-1. The server verifies ownership (or uses only the fixed public sample catalog)
+1. The server verifies ownership (or validates locally saved demo snapshots,
+   retaining authoritative metadata for curated IDs)
    and applies hard category and budget constraints.
 2. Gemini receives the prompt and up to 40 eligible items' names, prices,
    categories and tags, under temporary catalog identifiers.
@@ -82,6 +162,10 @@ Run `npm test`, `npm run lint`, and `npm run build` for local checks.
 `npm run test:e2e` exercises saves, recommendations, generative picking and API
 checks, mobile photos, retries, and bookmarklet capture; it currently uses
 installed Google Chrome. The automated AI tests stub provider responses.
+Catalog pagination/failure tests use deterministic API responses. To additionally
+verify the five actual retailer connections, every first-page product photo,
+real product previews, pagination, and mobile saving, run
+`CLOSETFUL_LIVE_CATALOGS=1 npm run test:e2e -- tests/connected-catalog.spec.ts --grep "live connections" --workers=1`.
 
 ## Tech stack
 

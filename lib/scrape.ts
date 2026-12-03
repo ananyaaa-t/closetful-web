@@ -6,6 +6,7 @@ export type ScrapedProduct = {
   name: string | null;
   price: number | null;
   image_url: string | null;
+  issue?: "blocked" | "unavailable" | "missing-metadata";
 };
 
 const PRICE_REGEX = /[$£€]\s?(\d{1,3}(?:[,.]\d{3})*(?:\.\d{1,2})?)/;
@@ -33,7 +34,7 @@ function products(value: unknown, depth = 0): Record<string, unknown>[] {
   if (!record(value)) return [];
   const types = Array.isArray(value["@type"]) ? value["@type"] : [value["@type"]];
   return [
-    ...(types.includes("Product") ? [value] : []),
+    ...(types.some((type) => type === "Product" || type === "ProductGroup") ? [value] : []),
     ...products(value["@graph"], depth + 1),
     ...products(value.mainEntity, depth + 1),
   ];
@@ -53,7 +54,13 @@ function imageUrl(value: unknown, pageUrl: string): string | null {
 
 export function extractProductMetadata(html: string, url: string): ScrapedProduct {
   const $ = cheerio.load(html);
+  const pageHeading = `${$("title").text()}\n${$("h1").first().text()}`;
+  if (/^\s*(access denied|robot check|just a moment|verify (?:you are|you're)|are you (?:a human|a robot)|pardon our interruption|request (?:blocked|rejected))/im.test(pageHeading) ||
+      $("#px-captcha, #challenge-running, #challenge-form, form[action*='captcha']").length) {
+    return { url, name: null, price: null, image_url: null, issue: "blocked" };
+  }
   const amazon = isAmazonProductUrl(url);
+  const microdata = $('[itemscope][itemtype$="/Product"], [itemscope][itemtype$="/ProductGroup"]').first();
   const pageName =
     text($("#productTitle").text()) ??
     text($('meta[property="og:title"]').attr("content")) ??
@@ -106,15 +113,21 @@ export function extractProductMetadata(html: string, url: string): ScrapedProduc
     url,
     name:
       text(product?.name) ??
+      text(microdata.find('[itemprop="name"]').first().attr("content")) ??
+      text(microdata.find('[itemprop="name"]').first().text()) ??
       pageName ??
       text($('meta[name="twitter:title"]').attr("content")),
     price:
       schemaPrice ??
+      parsePrice(microdata.find('[itemprop="price"]').first().attr("content")) ??
+      parsePrice(microdata.find('[itemprop="price"]').first().text()) ??
       parsePrice($('meta[property="product:price:amount"]').attr("content")) ??
       parsePrice($('meta[property="og:price:amount"]').attr("content")),
     image_url:
       imageUrl(product?.image, url) ??
+      imageUrl(microdata.find('[itemprop="image"]').first().attr("content"), url) ??
       imageUrl($('img[itemprop="image"]').first().attr("src"), url) ??
+      imageUrl($('img[itemprop="image"]').first().attr("data-src"), url) ??
       imageUrl($('meta[property="og:image:secure_url"]').attr("content"), url) ??
       imageUrl($('meta[property="og:image"]').attr("content"), url) ??
       imageUrl($('meta[name="twitter:image"], meta[property="twitter:image"]').attr("content"), url),
@@ -133,9 +146,13 @@ export async function scrapeProductMetadata(url: string): Promise<ScrapedProduct
     });
     if (!res.ok) {
       console.warn("Closetful could not retrieve a product page:", res.status);
-      return empty;
+      return { ...empty, issue: [401, 403, 429].includes(res.status) ? "blocked" : "unavailable" };
     }
     const product = extractProductMetadata(await res.text(), res.url || url);
+    if (!product.name && product.price === null && !product.image_url) {
+      console.warn("Closetful could not retrieve usable product metadata.");
+      return { ...empty, issue: product.issue ?? "missing-metadata" };
+    }
     if (!product.image_url) {
       console.warn("Closetful could not find a product-specific photo.");
     }
@@ -145,6 +162,6 @@ export async function scrapeProductMetadata(url: string): Promise<ScrapedProduct
       "Closetful product retrieval failed:",
       error instanceof Error ? error.name : "Unknown error"
     );
-    return empty;
+    return { ...empty, issue: "unavailable" };
   }
 }

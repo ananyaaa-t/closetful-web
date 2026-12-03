@@ -9,6 +9,7 @@ import { resolveProductImageUrl } from "@/lib/product-image";
 
 export type SaveItemState = {
   error: string | null;
+  message?: string;
 };
 
 export async function saveItem(
@@ -21,6 +22,17 @@ export async function saveItem(
     return { error: "Paste a product URL first." };
   }
 
+  const name = String(formData.get("name") ?? "").trim();
+  const imageUrl = String(formData.get("image_url") ?? "").trim();
+  const rawPrice = String(formData.get("price") ?? "").trim();
+  const price = rawPrice ? Number(rawPrice) : null;
+  if (price !== null && (!Number.isFinite(price) || price < 0)) {
+    return { error: "Price must be a non-negative number." };
+  }
+  if (!name && (imageUrl || rawPrice)) {
+    return { error: "Add a product name when entering details manually." };
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -30,13 +42,20 @@ export async function saveItem(
     return { error: "You must be logged in to save items." };
   }
 
-  const result = await saveItemForUser(supabase, user.id, rawUrl);
+  const result = await saveItemForUser(supabase, user.id, rawUrl,
+    name ? { name, price, image_url: imageUrl || null } : undefined);
   if (!result.ok) {
     return { error: result.error };
   }
 
   revalidatePath("/closet");
-  return { error: null };
+  const incomplete = !result.item.name || result.item.price === null || !result.item.image_url;
+  return {
+    error: null,
+    message: incomplete
+      ? "Saved to your closet. Some details are missing; use Edit details to complete them."
+      : "Saved to your closet. Price is a saved snapshot, not a live quote.",
+  };
 }
 
 export type SavePreviewState = {
@@ -74,13 +93,18 @@ export async function saveScrapedItem(
   const name = String(formData.get("name") ?? "").trim() || null;
   const imageUrl = String(formData.get("image_url") ?? "").trim() || null;
   const rawPrice = String(formData.get("price") ?? "").trim();
-  const price = rawPrice ? Number.parseFloat(rawPrice) : null;
+  const price = rawPrice ? Number(rawPrice) : null;
   const category = String(formData.get("category") ?? "").trim() || null;
   const notes = String(formData.get("notes") ?? "").trim() || null;
 
+  if (!name) return { ok: false, error: "Add a product name before saving." };
+  if (price !== null && (!Number.isFinite(price) || price < 0)) {
+    return { ok: false, error: "Price must be a non-negative number." };
+  }
+
   const result = await saveItemForUser(supabase, user.id, url, {
     name,
-    price: Number.isNaN(price) ? null : price,
+    price,
     image_url: imageUrl,
     category,
     notes,

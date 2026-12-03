@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import type { Item } from "@/app/closet/item-card";
 import { getAuthedClientAndUser } from "@/lib/api-auth";
-import { DEMO_CATALOG } from "@/lib/demo-catalog";
+import { PUBLIC_DEMO_CATALOG } from "@/lib/demo-catalog";
+import { findCuratedProduct } from "@/lib/curated-catalog";
+import { isProductSnapshot } from "@/lib/catalog-products";
 import { generateSavedItemPicks, MAX_RETRIEVAL_ITEMS } from "@/lib/generative-retrieval";
 import { isRateLimited } from "@/lib/rate-limit";
 import { rankSavedItems } from "@/lib/recommendations";
+import { getSiteOrigin } from "@/lib/site-origin";
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) {
+  if (origin && origin !== await getSiteOrigin()) {
     return NextResponse.json({ error: "Use AI retrieval from Closetful." }, { status: 403 });
   }
   const body = await request.json().catch(() => null);
@@ -26,7 +29,15 @@ export async function POST(request: Request) {
   let items: Item[];
   let rateKey: string;
   if (body.mode === "demo") {
-    items = DEMO_CATALOG.filter((item) => body.itemIds.includes(item.id));
+    const snapshots: unknown = body.demoProducts;
+    if (snapshots !== undefined && (!Array.isArray(snapshots) ||
+        snapshots.length > MAX_RETRIEVAL_ITEMS || !snapshots.every(isProductSnapshot))) {
+      return NextResponse.json({ error: "Your saved demo products couldn't be read." }, { status: 400 });
+    }
+    const catalog = Array.isArray(snapshots) && snapshots.every(isProductSnapshot)
+      ? snapshots : PUBLIC_DEMO_CATALOG;
+    items = catalog.filter((item) => body.itemIds.includes(item.id))
+      .map((item) => findCuratedProduct(item.id) ?? item);
     rateKey = `retrieve:demo:${request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local"}`;
   } else {
     const { supabase, user } = await getAuthedClientAndUser(request);

@@ -20,6 +20,49 @@ test("Product JSON-LD outranks a generic page preview, including a nested graph 
   assert.equal(result.price, 24.5);
 });
 
+test("Vuori ProductGroup metadata supplies the actual product photo and price", () => {
+  const url = "https://vuoriclothing.com/products/womens-performance-jogger-blue-coast-heather";
+  const result = extractProductMetadata(`
+    <title>Performance Jogger - Women's Joggers - Vuori</title>
+    <script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "ProductGroup",
+      name: "Performance Jogger",
+      url,
+      image: "https://cdn.shopify.com/s/files/jogger.png",
+      offers: { "@type": "Offer", price: 110, priceCurrency: "USD" },
+      hasVariant: [{ "@type": "Product", name: "Performance Jogger - XXS" }],
+    })}</script>`, url);
+  assert.equal(result.name, "Performance Jogger");
+  assert.equal(result.price, 110);
+  assert.equal(result.image_url, "https://cdn.shopify.com/s/files/jogger.png");
+});
+
+test("scoped product microdata fills missing fields without using organization metadata", () => {
+  const result = extractProductMetadata(`
+    <div itemscope itemtype="https://schema.org/Organization"><span itemprop="name">Retailer</span></div>
+    <main itemscope itemtype="https://schema.org/Product">
+      <meta itemprop="name" content="Daily Legging">
+      <meta itemprop="price" content="0">
+      <img itemprop="image" data-src="/legging.jpg">
+    </main>`, "https://shop.example/products/legging");
+  assert.equal(result.name, "Daily Legging");
+  assert.equal(result.price, 0);
+  assert.equal(result.image_url, "https://shop.example/legging.jpg");
+});
+
+test("retailer challenge pages cannot be imported as products, even with social previews", () => {
+  const result = extractProductMetadata(`
+    <title>Access Denied</title>
+    <meta property="og:title" content="Nordstrom">
+    <meta property="og:image" content="https://images.example/store-logo.jpg">
+    <h1>Access Denied</h1>`, "https://www.nordstrom.com/s/tote/3241956");
+  assert.deepEqual(result, {
+    url: "https://www.nordstrom.com/s/tote/3241956",
+    name: null, price: null, image_url: null, issue: "blocked",
+  });
+});
+
 test("Amazon uses its main product photo, not an unrelated social preview", () => {
   const result = extractProductMetadata(`
     <span id="productTitle">Coffee syrup dispenser bottles</span>
@@ -70,6 +113,21 @@ test("a redirected product page resolves its photo against the final location bu
     const result = await scrapeProductMetadata("https://short.example/item");
     assert.equal(result.url, "https://short.example/item");
     assert.equal(result.image_url, "https://store.example/bottle.jpg");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("HTTP blocks, empty retailer responses, and network failures have explicit import issues", async () => {
+  const original = globalThis.fetch;
+  const url = "https://www.sephora.com/product/example-P123";
+  try {
+    globalThis.fetch = async () => new Response("Access Denied", { status: 403 });
+    assert.equal((await scrapeProductMetadata(url)).issue, "blocked");
+    globalThis.fetch = async () => new Response("<html><script>window.challenge = true;</script></html>");
+    assert.equal((await scrapeProductMetadata(url)).issue, "missing-metadata");
+    globalThis.fetch = async () => { throw new DOMException("Timed out", "TimeoutError"); };
+    assert.equal((await scrapeProductMetadata(url)).issue, "unavailable");
   } finally {
     globalThis.fetch = original;
   }

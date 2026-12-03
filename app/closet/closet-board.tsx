@@ -15,6 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { ExploreBrands } from "@/components/explore-brands";
 import { recommendBrands, type ShoppingVisit } from "@/lib/brand-recommendations";
 import { useShoppingActivity } from "@/app/closet/use-shopping-activity";
+import { ShopCatalog } from "@/components/shop-catalog";
 
 type ViewMode = "grid" | "list";
 
@@ -32,7 +33,7 @@ function EmptyState({ hasItems, onAdd }: { hasItems: boolean; onAdd: () => void;
       <p className="max-w-xs text-[11px] uppercase leading-relaxed tracking-[0.2em] text-[#FDF8F9]/25">
         {hasItems
           ? "Try a different category or search term."
-          : "Save pieces from anywhere on the web using the Closetful Chrome extension"}
+          : "Paste a product link to start your closet. No extension needed."}
       </p>
       {!hasItems && (
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -81,7 +82,7 @@ export function ClosetBoard({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [view, setView] = useState<"closet" | "choose" | "explore">("closet");
+  const [view, setView] = useState<"closet" | "choose" | "explore" | "shop">("closet");
   const shopping = useShoppingActivity(shoppingVisits, shoppingHistoryError);
   const exploration = useMemo(() => recommendBrands(items, shopping.visits), [items, shopping.visits]);
 
@@ -288,6 +289,10 @@ export function ClosetBoard({
         {/* Main content */}
         <main className="min-w-0 flex-1 px-6 py-8 lg:px-8">
           <nav aria-label="Closet views" className="mb-8 flex flex-wrap gap-3">
+            <Button type="button" aria-pressed={view === "shop"} onClick={() => setView("shop")}
+              variant={view === "shop" ? "default" : "outline"}>
+              Shop &amp; save
+            </Button>
             <Button type="button" aria-pressed={view === "closet"} onClick={() => setView("closet")}
               variant={view === "closet" ? "default" : "outline"}>
               My closet
@@ -301,6 +306,7 @@ export function ClosetBoard({
               Explore
             </Button>
           </nav>
+          <div hidden={view !== "shop"}><ShopCatalog savedUrls={items.map((item) => item.url)} /></div>
           <div hidden={view !== "explore"}>
             <ExploreBrands brands={exploration.brands} personalized={exploration.personalized}
               historyError={shopping.error} hasVisits={shopping.visits.length > 0}

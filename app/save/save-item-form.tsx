@@ -7,6 +7,7 @@ import { CATEGORIES } from "@/lib/categorize";
 import { ProductImage } from "@/components/product-image";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -22,15 +23,20 @@ export function SaveItemForm({
   price,
   imageUrl,
   suggestedCategory,
+  metadataUnavailable = false,
 }: {
   url: string;
   name: string | null;
   price: number | null;
   imageUrl: string | null;
   suggestedCategory: string | null;
+  metadataUnavailable?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(saveScrapedItem, initialState);
   const [category, setCategory] = useState(suggestedCategory ?? "other");
+  const [details, setDetails] = useState({
+    name: name ?? "", price: price === null ? "" : String(price), image_url: imageUrl ?? "",
+  });
   const notesId = useId();
 
   if (state.ok) {
@@ -41,7 +47,7 @@ export function SaveItemForm({
         </div>
         <p className="text-lg font-medium text-[#FDF8F9]">Saved to your closet!</p>
         <p className="line-clamp-2 text-sm text-[#FDF8F9]/50">
-          {name ?? "This item"} has been catalogued under {labelFor(category)}.
+          {details.name || "This item"} has been catalogued under {labelFor(category)}.
         </p>
         <Button asChild variant="link">
           <Link
@@ -61,11 +67,13 @@ export function SaveItemForm({
       className="flex w-full max-w-xs flex-col gap-4 rounded-2xl border border-[#FDF8F9]/10 bg-[#450A15] p-5 text-left"
     >
       <input type="hidden" name="url" value={url} />
-      <input type="hidden" name="name" value={name ?? ""} />
-      <input type="hidden" name="price" value={price ?? ""} />
-      <input type="hidden" name="image_url" value={imageUrl ?? ""} />
       <input type="hidden" name="category" value={category} />
 
+      {metadataUnavailable && <Alert>
+        <AlertDescription>
+          We couldn&apos;t retrieve this page&apos;s product details. Fill them in below, or use the bookmark or extension from the open product page.
+        </AlertDescription>
+      </Alert>}
       <div className="flex items-center gap-3">
         <div className="relative h-24 w-20 flex-shrink-0 overflow-hidden rounded-md bg-[#38040E]">
           <ProductImage src={imageUrl} alt={name ?? "Product preview"} />
@@ -86,6 +94,19 @@ export function SaveItemForm({
           )}
         </div>
       </div>
+
+      <Label className="flex-col items-start gap-2">Product name
+        <Input name="name" required maxLength={500} value={details.name} disabled={pending}
+          onChange={(event) => setDetails({ ...details, name: event.target.value })} />
+      </Label>
+      <Label className="flex-col items-start gap-2">Price (optional)
+        <Input name="price" type="number" min="0" step="0.01" value={details.price} disabled={pending}
+          onChange={(event) => setDetails({ ...details, price: event.target.value })} placeholder="Leave blank if unknown" />
+      </Label>
+      <Label className="flex-col items-start gap-2">Photo URL (optional)
+        <Input name="image_url" type="url" value={details.image_url} disabled={pending}
+          onChange={(event) => setDetails({ ...details, image_url: event.target.value })} placeholder="https://…" />
+      </Label>
 
       <div>
         <p className="mb-2 text-[9px] uppercase tracking-[0.18em] text-[#FDF8F9]/35">

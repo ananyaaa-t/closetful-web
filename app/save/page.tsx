@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { scrapeProductMetadata } from "@/lib/scrape";
+import { scrapeProductMetadata, type ScrapedProduct } from "@/lib/scrape";
 import { categorizeItem } from "@/lib/categorize";
 import { SaveItemForm } from "@/app/save/save-item-form";
 import { resolveProductImageUrl } from "@/lib/product-image";
@@ -75,7 +75,7 @@ export default async function SavePage({
   const capturedImage = resolveProductImageUrl(params.image_url, url);
   const capturedName = params.name?.trim().slice(0, 500);
   const capturedPrice = Number.parseFloat((params.price ?? "").replace(/[^0-9.]/g, ""));
-  const scraped = capturedImage && capturedName
+  const scraped: ScrapedProduct = capturedImage && capturedName
     ? {
       url,
       name: capturedName,
@@ -83,7 +83,7 @@ export default async function SavePage({
       price: Number.isFinite(capturedPrice) ? capturedPrice : null,
     }
     : await scrapeProductMetadata(url);
-  const categorization = await categorizeItem({
+  const categorization = scraped.issue ? null : await categorizeItem({
     name: scraped.name,
     url: scraped.url,
     price: scraped.price,
@@ -97,6 +97,7 @@ export default async function SavePage({
         price={scraped.price}
         imageUrl={scraped.image_url}
         suggestedCategory={categorization?.category ?? null}
+        metadataUnavailable={Boolean(scraped.issue)}
       />
     </Shell>
   );

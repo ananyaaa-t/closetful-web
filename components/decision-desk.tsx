@@ -7,6 +7,7 @@ import { ProductImage } from "@/components/product-image";
 import { resolveProductImageUrl } from "@/lib/product-image";
 import { rankSavedItems, type DecisionPreferences } from "@/lib/recommendations";
 import type { RetrievalSelection } from "@/lib/generative-retrieval";
+import type { ProductSnapshot } from "@/lib/catalog-products";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,9 @@ function priceLabel(price: number | null) {
   return price === null ? "Price unknown" : `$${price.toFixed(2)}`;
 }
 
-export function DecisionDesk({ items, sample = false }: { items: Item[]; sample?: boolean; }) {
+export function DecisionDesk({ items, sample = false, demoProducts }: {
+  items: Item[]; sample?: boolean; demoProducts?: ProductSnapshot[];
+}) {
   const id = useId();
   const [category, setCategory] = useState("All");
   const [budget, setBudget] = useState("");
@@ -93,6 +96,10 @@ export function DecisionDesk({ items, sample = false }: { items: Item[]; sample?
         body: JSON.stringify({
           mode: sample ? "demo" : "closet", query,
           itemIds: manualRanked.slice(0, 40).map((entry) => entry.item.id),
+          ...(sample && demoProducts ? {
+            demoProducts: demoProducts.filter((product) =>
+              manualRanked.slice(0, 40).some((entry) => entry.item.id === product.id)),
+          } : {}),
           category, maxPrice, priorities,
         }),
         signal: AbortSignal.timeout(35000),
@@ -250,7 +257,7 @@ export function DecisionDesk({ items, sample = false }: { items: Item[]; sample?
               <TableRow><TableHead scope="row" className="font-normal">Your priorities</TableHead>{selected.map((item) => <TableCell key={item.id} className="whitespace-normal">{priorities.filter((tag) => item.tags.some((value) => value.trim().toLowerCase() === tag)).join(", ") || "No selected matches"}</TableCell>)}</TableRow>
               <TableRow><TableHead scope="row" className="font-normal">Your notes</TableHead>{selected.map((item) => <TableCell key={item.id} className="whitespace-normal">{item.notes ?? "No notes yet"}</TableCell>)}</TableRow>
               <TableRow><TableHead scope="row" className="font-normal">Within limit</TableHead>{selected.map((item) => <TableCell key={item.id}>{invalidBudget ? "Invalid limit" : maxPrice === null ? "No limit set" : item.price === null ? "Unknown" : item.price <= maxPrice ? "Yes" : "Over budget"}</TableCell>)}</TableRow>
-              {!sample && <TableRow><TableHead scope="row" className="font-normal">Confirm details</TableHead>{selected.map((item) => <TableCell key={item.id}><Button asChild variant="link" size="sm" className="px-0"><a href={item.url} target="_blank" rel="noopener noreferrer" data-shopping-link>Visit product</a></Button></TableCell>)}</TableRow>}
+              <TableRow><TableHead scope="row" className="font-normal">Confirm details</TableHead>{selected.map((item) => <TableCell key={item.id}><Button asChild variant="link" size="sm" className="px-0"><a href={item.url} target="_blank" rel="noopener noreferrer" data-shopping-link>Visit product</a></Button></TableCell>)}</TableRow>
             </TableBody>
           </Table>
           <p className="mt-3 text-xs text-[#FDF8F9]/65 sm:hidden">Swipe sideways to compare each piece.</p>
@@ -271,7 +278,7 @@ export function DecisionDesk({ items, sample = false }: { items: Item[]; sample?
         {ranked.map(({ item, matchedPriorities, reasons }) => (
           <Card key={item.id} role="article" aria-label={item.name ?? "Untitled item"} className="min-w-0 gap-0 p-0">
             <div className="relative aspect-[4/5] overflow-hidden bg-[#450A15]">
-              <ProductImage src={sample ? item.image_url : resolveProductImageUrl(item.image_url, item.url)} alt={item.name ?? "Saved product"} className={sample ? "object-cover" : "object-contain"} />
+              <ProductImage src={sample ? item.image_url : resolveProductImageUrl(item.image_url, item.url)} alt={item.name ?? "Saved product"} />
               {best === item.id && <Badge className="absolute bottom-3 left-3">Top tag match</Badge>}
             </div>
             <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
